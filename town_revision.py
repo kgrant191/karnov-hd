@@ -137,6 +137,19 @@ def apply_revision(root, keys, drawpose, sheet, keycut, gothic, previous, nearby
         d.line((94,1,94,62),fill='#494d53',width=3)
         d.line((0,62,95,62),fill='#4c5058',width=3)
         row_tiles(masonry,row,ids)
+
+    # Under the walkway, the two façade tiles appear in the opposite order.
+    # Identify each half by the stone cap above it, even at a scrolling edge.
+    shaft = periodic_surface(face, (64, 64), (110, 114, 121), .72)
+    bevel = ImageDraw.Draw(shaft)
+    bevel.line((1, 0, 1, 63), fill='#959896', width=2)
+    bevel.line((62, 0, 62, 63), fill='#494d53', width=3)
+    gray_palette = int.from_bytes(GRAY, 'big')
+    for col, (tile, cap) in enumerate(((0x948, 0x960), (0x949, 0x962))):
+        for row in (0, 1):
+            nearby.append((tile, gray_palette, section(shaft, col, row),
+                           0, -8 * (row + 1), cap, gray_palette))
+
     for row,ids in [(0,[0x967,0x968]),(1,[0x977,0x978])]:
         inset=periodic_surface(face,(64,64),(85,90,99),.62)
         d=ImageDraw.Draw(inset)

@@ -1,6 +1,6 @@
-# Karnov HD v0.1.2
+# Karnov HD v0.1.3
 
-This is the editable project for the Karnov NES title and Stage 1 HD pack. The separate player download is ready to install in MesenCE 2.2.1.
+The opening and Level 1 of Karnov (USA) are complete. This branch includes the editable artwork, the installable pack in `pack/`, and the reference recording in `replays/level-1.mmo`.
 
 ## Rebuild
 
@@ -21,7 +21,7 @@ The `art/` folder holds the painted artwork before resizing and tile slicing. Co
 
 ## Replay checkpoints
 
-Use the original Karnov (USA).mmo for regression. It contains 10,127 input rows and a console power cycle on row 1,064. Replay from the supplied starting state. The route covers the title, Stage 1 intro, desert, death and restart, ladder, town facades, flying enemies, a vertical split between the playfield and HUD, the green boss, and the Stage 2 opening. Stage 2 gameplay awaits its own art pass.
+Open the matching ROM in MesenCE 2.2.1 and play `replays/level-1.mmo` from the Movies menu. It contains 10,127 input rows and a console power cycle on row 1,064. Replay from the supplied starting state. The route covers the title, Stage 1 intro, desert, death and restart, ladder, town facades, flying enemies, a vertical split between the playfield and HUD, the green boss, and the Stage 2 opening. Stage 2 gameplay awaits its own art pass.
 
 ## Stage 1 replay revisions in v0.1.1
 
@@ -34,3 +34,7 @@ The rotating boulder, returning lightning and materialization outline, projectil
 `town_revision.py` builds the painted masonry arch, stone piers, window sections, leather boot, and bomb sprites. The arch layout is in `data/stone-arch.json`. The tile IDs common to other walls use nearby arch stones to identify the correct artwork. The windows use fixed middle sections that can repeat as the original nametable scrolls.
 
 `art/town-stone-master.png` contains the plaster, shutters, ashlar, and arch. `art/boot-bomb-master.png` contains the boot, bomb, fuse and detonation frames. `build.py` also corrects stale palette combinations in the outer columns. The pack's overscan is 8 pixels at the top, right and bottom, and 16 at the left. The full Stage 1 timer and inventory fit inside the resulting 232 × 224 NES viewport.
+
+## Level 1 completion in v0.1.3
+
+The gray supports beneath the fortress walkway now have a single face. Their outer bevels run from cap to foot. Each half uses the cap directly above it to select the correct stone as it scrolls into view.
