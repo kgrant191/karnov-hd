@@ -1,9 +1,9 @@
-Karnov HD v0.4.2
+Karnov HD v0.4.3
 Levels 1–4 review build for MesenCE 2.2.1
 
-Open Karnov (USA).nes and enable NES HD packs. Choose Tools > HD Packs (NES) > Install HD Pack and select Karnov_HD_v0.4.2.zip. Reopen the game so MesenCE loads the included display patch.
+Open Karnov (USA).nes and enable NES HD packs. Choose Tools > HD Packs (NES) > Install HD Pack and select Karnov_HD_v0.4.3.zip. Reopen the game so MesenCE loads the included display patch.
 
-The worn mask is bronze while Karnov is healthy and blue after damage. The mountain strongmen have their own guard and raised-fist poses.
+The worn mask is bronze while Karnov is healthy and blue after damage. The mountain strongmen have a heavyweight build, with broader chests, thicker arms and thighs, and a low stance in both their guard and raised-fist poses.
 
 Level 4 terrain follows the original NES background tiles during scrolling, checkpoint restarts, and movie playback.
 

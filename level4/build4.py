@@ -126,16 +126,34 @@ for t,file,index,rows,cols in [(0xd6,'work/flight.png',0,1,2),(0xe2,'work/flight
  choices=[p for p in ss if min(z[2] for z in p)==t]
  ps=next((p for p in choices if p[0][3]==0),choices[0])
  hero.update(fit(ps,cell(file,index,rows,cols)))
-# The strongman has two distinct sets of ten hardware cells. Use his own
-# facing-right artwork for each. The PPU mirrors these same cells to face left.
+# Share the same scale and floor line in both directions and both poses.
+# The two lower-left cells have no NES sprite. Attach their HD art to the
+# adjacent leg cells so the near thigh and boot follow the rest of the actor.
 fighter_poses=json.loads(Path('work/strongman-poses.json').read_text())
 fighter_sheet=Image.open('work/strongman.png').convert('RGBA')
 fw,fh=fighter_sheet.size
-fighters={}
-for index,pose in enumerate(fighter_poses):
+fighter_frames=[]
+for index in range(len(fighter_poses)):
  frame=fighter_sheet.crop((index*fw//2,0,(index+1)*fw//2,fh))
- assert frame.getbbox(), 'Missing strongman pose'
- fighters.update(fit(pose,frame.crop(frame.getbbox())))
+ bounds=frame.getchannel('A').point(lambda a: 255 if a>=30 else 0).getbbox()
+ assert bounds, 'Missing strongman pose'
+ fighter_frames.append(frame.crop(bounds))
+max_width=max(frame.width for frame in fighter_frames)
+max_height=max(frame.height for frame in fighter_frames)
+fighters={}
+for index,(pose,frame) in enumerate(zip(fighter_poses,fighter_frames)):
+ canvas=Image.new('RGBA',(96,128))
+ size=(round(96*frame.width/max_width),round(106*frame.height/max_height))
+ canvas.paste(frame.resize(size,Image.Resampling.LANCZOS),((96-size[0])//2,128-size[1]))
+ tiles_by_position={(x,y):t for x,y,t,_,_,_ in pose}
+ for (x,y),t in tiles_by_position.items():
+  fighters[t]=crop(canvas,4*x,4*y)
+ for row,y in enumerate((16,24)):
+  anchor=tiles_by_position[8,y]
+  # HD-only tile IDs beyond the ROM's CHR range, one pair per pose.
+  extra=0x4000+2*index+row
+  header.append(f'<addition>{anchor:04X},FF28060F,-8,0,{extra:04X},FF28060F')
+  fighters[extra]=crop(canvas,0,4*y)
 for t,im in fighters.items():
  rule(t,0xff28060f,im)
 
