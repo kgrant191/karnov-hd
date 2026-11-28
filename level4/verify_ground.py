@@ -10,6 +10,23 @@ SOURCE = Path(__file__).resolve().parent
 VISIBLE_PALETTES = {0x0F312111, 0x0F312919, 0x0F180609}
 
 
+def verify_slope(atlas, rules):
+    # These are the five light-to-shadow joins on the hill above the vents.
+    # Fine grain can cross a boundary, but the whole edge cannot change colour.
+    joins = [(0xb53, 0xb6d, True), (0xb54, 0xb6b, True), (0xb58, 0xb6b, True),
+             (0xb18, 0xb6b, False), (0xb53, 0xb6c, False)]
+    for palette in VISIBLE_PALETTES:
+        for first, second, horizontal in joins:
+            edges = []
+            for tile, side in [(first, -1), (second, 0)]:
+                page, x, y = rules[tile, palette]
+                pixels = np.asarray(atlas[page].crop((x, y, x + 32, y + 32)))
+                edge = pixels[:, side, :3] if horizontal else pixels[side, :, :3]
+                edges.append(edge.mean(axis=0))
+            assert np.abs(edges[0] - edges[1]).max() < 14, f'Slope seam at {first:04X}/{second:04X}'
+    print('Hillside joins passed in all three gameplay palettes.')
+
+
 def verify_volcanoes(atlas, rules, warning_rules):
     with Image.open(SOURCE / 'art' / 'volcano.png') as source:
         art = source.convert('RGBA')
@@ -71,6 +88,7 @@ def verify(rom, pack):
         checked += 1
     assert checked > 0
     print(f'{checked} Level 4 tile and palette combinations passed.')
+    verify_slope(atlas, rules)
     verify_volcanoes(atlas, rules, warning_rules)
 
 

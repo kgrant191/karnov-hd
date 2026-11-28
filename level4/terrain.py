@@ -5,6 +5,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
+from scipy.sparse import coo_matrix, diags
+from scipy.sparse.csgraph import connected_components, laplacian
+from scipy.sparse.linalg import spsolve
 
 from survey import tiles
 from world import layout
@@ -23,6 +26,66 @@ def texture(sheet, box, period=128):
     a = np.asarray(crop).astype('f4')
     row = np.concatenate((a, a[:, ::-1]), axis=1)
     return np.concatenate((row, row[::-1]), axis=0)
+
+
+def slate_patches():
+    # Most rock metatiles repeat every 16 NES pixels. Overlap unreflected
+    # samples so a vein keeps its direction when it crosses that boundary.
+    with Image.open('work/slate.png') as source:
+        stone = np.asarray(source.convert('RGB').resize((448, 448), Image.Resampling.LANCZOS), dtype='f4')
+    period, overlap = 64, 12
+    y, x = np.mgrid[:period, :period]
+    t = np.clip(np.arange(period) / (overlap - 1), 0, 1)
+    t = t * t * (3 - 2 * t)
+
+    def patch(top, left):
+        a = stone[top:top + period + overlap, left:left + period + overlap].copy()
+        a[:, :overlap] = a[:, period:] * (1 - t[:overlap, None]) + a[:, :overlap] * t[:overlap, None]
+        a[:overlap] = a[period:] * (1 - t[:overlap, None, None]) + a[:overlap] * t[:overlap, None, None]
+        return a[:period, :period]
+
+    shared = patch(148, 220)
+    edge = np.minimum.reduce((x, y, period - 1 - x, period - 1 - y))
+    interior = np.clip(edge / 9, 0, 1)[..., None]
+    return [shared * (1 - interior) + patch(top, left) * interior
+            for top, left in [(22, 44), (94, 225), (186, 32), (304, 280)]]
+
+
+def slope_light(grid, solid, rock):
+    # Fit a lighting mesh to the original ridge. Two tiles sharing an edge
+    # anywhere on the map must also share the lighting along that whole edge.
+    # This keeps the shadow continuous as the NES reuses tiles farther uphill.
+    ids = np.unique(grid[rock])
+    size = 9
+    vertex = np.arange(len(ids) * size * size).reshape(len(ids), size, size)
+    index = {tile: i for i, tile in enumerate(ids)}
+    joins = []
+    for horizontal in (True, False):
+        terrain = grid if horizontal else grid.T
+        mask = rock if horizontal else rock.T
+        shared = mask[:, :-1] & mask[:, 1:]
+        pairs = np.stack((terrain[:, :-1][shared], terrain[:, 1:][shared]), axis=1)
+        for a, b in np.unique(pairs, axis=0):
+            left, right = vertex[index[a]], vertex[index[b]]
+            joins.extend(zip(left[:, -1], right[:, 0]) if horizontal else zip(left[-1], right[0]))
+    n = vertex.size
+    start, end = np.asarray(joins).T
+    adjacency = coo_matrix((np.ones(len(start)), (start, end)), shape=(n, n))
+    count, shared_index = connected_components(adjacency, directed=False)
+    mesh = shared_index[vertex]
+
+    sunlight = np.exp(-ndi.distance_transform_edt(solid) / 14)
+    sunlight = np.pad(sunlight, ((0, 1), (0, 1)), mode='edge')
+    windows = np.lib.stride_tricks.sliding_window_view(sunlight, (size, size))[::8, ::8]
+    targets = np.stack([windows[grid == tile].mean(axis=0) for tile in ids])
+    rhs = np.bincount(mesh.ravel(), weights=targets.ravel(), minlength=count)
+    weights = np.bincount(mesh.ravel(), minlength=count)
+    a = np.r_[mesh[:, :, :-1].ravel(), mesh[:, :-1, :].ravel()]
+    b = np.r_[mesh[:, :, 1:].ravel(), mesh[:, 1:, :].ravel()]
+    edges = coo_matrix((np.ones(len(a)), (a, b)), shape=(count, count)).tocsr()
+    field = spsolve(diags(weights, dtype=float) + 9 * laplacian(edges + edges.T), rhs)
+    uv = (np.indices((32, 32), dtype=float) + .5) / 4
+    return {tile: ndi.map_coordinates(field[nodes], uv, order=1) for tile, nodes in zip(ids, mesh)}
 
 
 def floor_tiles():
@@ -59,8 +122,8 @@ def floor_tiles():
     w,h=sheet.size
     ice=texture(sheet,(25,25,w//2-26,h//2-26))
     snow=texture(sheet,(w//2+24,18,w-32,h//2-24))
-    schist=texture(sheet,(27,h//2+20,w//2-22,h-24))
-    shale=texture(sheet,(w//2+24,h//2+18,w-22,h-20))
+    slate = slate_patches()
+    daylight = slope_light(grid, solid, (green | cave | ladders)[::8, ::8])
     ypix,xpix=np.mgrid[0:32,0:32]
     depth_pad=np.pad(from_top,8,mode='edge')
     shade_pad=np.pad(relief,8,mode='edge')
@@ -106,10 +169,18 @@ def floor_tiles():
         rgb=rgb*(1-frost[...,None])+cap*frost[...,None]
         underside=np.exp(-((depth-4.9)/.85)**2)
         rgb*=1-.23*underside[...,None]
-        if green[y*8+4,x*8+4]:
-            rgb=sample(schist)*[.76,1.04,.79]*(1+shade[...,None]*.42)
-        if cave[y*8+4,x*8+4] or ladders[y*8+4,x*8+4]:
-            rgb=(sample(shale)*.72+sample(schist)*.28)*(.58+shade[...,None]*.30)+[4,8,12]
+        if green[y*8+4,x*8+4] or cave[y*8+4,x*8+4] or ladders[y*8+4,x*8+4]:
+            # The slope is one rock face. Only exposed edges catch daylight.
+            # Colouring whole cells by map class creates a staircase at the
+            # boundary between the slope and the tunnel.
+            variant = 1 if tile < 0x48 else int(np.searchsorted([0x50, 0x5b, 0x6b], tile, side='right'))
+            rock = slate[variant][phase_y % 64, phase_x % 64]
+            light = daylight[tile]
+            rgb = rock * [.64, .69, .75] + [4, 6, 8] + light[...,None] * [62, 64, 60]
+            if green[y*8+4,x*8+4]:
+                distance = cell(dist_pad)
+                rim = np.clip(1 - np.maximum(0, distance - .5) / 3, 0, 1)
+                rgb += rim[...,None] * [27, 28, 26]
         alpha=np.clip(cell(dist_pad)*1.3+.5,0,1)
         # Stored at native 4× resolution. Never cut a hole in an inked
         # hardware pixel just because a neighboring white highlight is sky.
