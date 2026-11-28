@@ -1,72 +1,120 @@
-"""Render the two decks of the Stage 4 level directly from the original metatile map."""
-from world import layout,PRG
-from survey import tiles
+"""Paint Level 4's PPU tiles. Terrain placement comes entirely from the NES."""
+from collections import Counter
 from pathlib import Path
+
 import numpy as np
-from PIL import Image,ImageFilter
+from PIL import Image
 from scipy import ndimage as ndi
 
-def pixels(tilemap):
- return tiles[0xb00+tilemap.astype(int)].transpose(0,2,1,3).reshape(tilemap.shape[0]*8,tilemap.shape[1]*8)
-def material(sheet,box):
- return np.asarray(sheet.crop(box).resize((512,512),Image.Resampling.LANCZOS)).astype('f4')
-def render():
- blocks,characters=layout()
- palmap={int(k):v for k,v in __import__('json').loads(Path('work/palmap.json').read_text()).items()}
- # Unseen object cells have the same strata as the adjoining cave and ridge.
- ids=np.vectorize(lambda k:palmap.get(k,0x0f180609 if k in (0x39,0x3b,0x3c) else 0x0f312919 if k in (0x24,0x25) else 0x0f312111))(blocks)
- mat=np.where(ids==0x0f180609,2,np.where(ids==0x0f312919,1,0)).repeat(16,0).repeat(16,1)
- bits=pixels(characters)
- # Built-in ladders are separate art. Give their open rungs an actual recess.
- ladder=(blocks==0x27).repeat(16,0).repeat(16,1)
- skycolor=(bits==1)&(mat!=2)&~ladder
- blank=(characters==0).repeat(8,0).repeat(8,1)&skycolor
- labels,num=ndi.label(skycolor);sky=np.isin(labels,np.unique(labels[blank])) if blank.any() else blank
- alpha=~sky;dist=ndi.distance_transform_edt(alpha)-ndi.distance_transform_edt(~alpha)
- # Identify the top edge of the actual collision silhouette for fresh snow.
- snow=np.zeros(bits.shape,dtype='f4')
- for delta in range(1,8):
-  prev=np.roll(sky,delta,0);prev[:delta]=False
-  snow=np.maximum(snow,prev*(1-delta/8.)**1.15)
- sheet=Image.open('work/stone.png').convert('RGB');w,h=sheet.size
- mats=[material(sheet,(3,3,w//2-2,h//2-2)),material(sheet,(w//2+2,3,w-3,h//2-2)),material(sheet,(3,h//2+2,w//2-2,h-2)),material(sheet,(w//2+2,h//2+2,w-2,h-2))]
- relief=ndi.gaussian_filter(np.array([-.44,.36,.15,-.12],dtype='f4')[bits],.76)
- # Paint in strips using absolute world coordinates. Neighboring files overlap
- # by one complete NES screen, so turning back across a page never swaps art.
- out=Path('work/maps');out.mkdir(exist_ok=True)
- worldwidth=bits.shape[1]
- def stripe(a,b):
-  def up(f,method=Image.Resampling.BICUBIC):
-   return np.asarray(Image.fromarray(f[:,a:b].astype('f4')).resize(((b-a)*4,1536),method))
-  x=np.arange(a*4,b*4,dtype='f4')[None,:];y=np.arange(1536,dtype='f4')[:,None]
-  def sample(image,scale,offset):
-   u=x*scale+offset+11*np.sin(y*.007)+13*np.sin(x*.0027+y*.005)
-   v=y*scale+offset*.7+11*np.sin(x*.0053)+7*np.sin(x*.014+y*.006)
-   def mirror(i):return (511-np.abs(np.mod(i.astype('i4'),1022)-511))
-   return image[mirror(v),mirror(u)]
-  m=up(mat,Image.Resampling.NEAREST);shade=up(relief);edge=np.clip(up(snow)*1.45,0,1)
-  ice=sample(mats[0],1.22,79)*(.9+shade[...,None]*.72)
-  frosted=sample(mats[1],.92,108)
-  ice=ice*(1-edge[...,None])+frosted*edge[...,None]
-  green=sample(mats[2],.96,152)*np.array([.76,.98,.76],dtype='f4')*(1+shade[...,None]*.38)
-  # Keep the cave visually behind both Karnov and pale green Gorgon.
-  cave=(sample(mats[3],1.1,21)*.69+sample(mats[2],.68,63)*.31)*(.53+shade[...,None]*.25)
-  cave+=np.array([4,9,14],dtype='f4')
-  color=np.where((m==0)[...,None],ice,np.where((m==1)[...,None],green,cave))
-  al=np.clip(up(dist)*1.2+.5,0,1)*255
-  well=up(ladder,Image.Resampling.NEAREST)>0
-  color=np.where(well[...,None],(cave*.68+[1,4,8]),color)
-  return Image.fromarray(np.dstack((np.uint8(np.clip(color,0,255)),al.astype('u1'))))
- strips=[stripe(a,min(a+256,worldwidth)) for a in range(0,worldwidth,256)]
- for n,strip in enumerate(strips):
-  # $2005 and the upper nametable address can contribute up to 480 NES pixels.
-  canvas=Image.new('RGBA',(2048,2688));canvas.paste(strip,(0,1152))
-  if n+1<len(strips):canvas.paste(strips[n+1],(1024,1152))
-  alphaimg=canvas.getchannel('A')
-  # An indexed atlas keeps the ten adjacent-screen views small on disk.
-  masked=canvas.convert('RGB')
-  pal=masked.crop((0,1152,2048,2688)).quantize(colors=245,method=Image.Quantize.MEDIANCUT)
-  indexed=masked.quantize(palette=pal,dither=Image.Dither.NONE)
-  palette=indexed.getpalette();indexed.putpalette(palette+[0]*(768-len(palette)))
-  indexed.paste(255,mask=alphaimg.point(lambda v:255 if v<120 else 0));indexed.save(out/f'alpine-{n}.png',transparency=255,compress_level=6)
-if __name__=='__main__':render()
+from survey import tiles
+from world import layout
+
+
+def texture(sheet, box, period=128):
+    # Mirror both axes so adjacent texture repeats meet without a seam.
+    side = period // 2
+    # Keep foreground ice facets at full painting scale. Cropping the material
+    # here preserves their size even when the same small NES tile repeats.
+    x0,y0,x1,y1=box
+    cx=(x0+x1)//2
+    cy=(y0+y1)//2
+    radius=48
+    crop=sheet.crop((cx-radius,cy-radius,cx+radius,cy+radius)).resize((side,side),Image.Resampling.LANCZOS)
+    a = np.asarray(crop).astype('f4')
+    row = np.concatenate((a, a[:, ::-1]), axis=1)
+    return np.concatenate((row, row[::-1]), axis=0)
+
+
+def floor_tiles():
+    _, grid = layout()
+    height, width = grid.shape
+    bits = tiles[0xb00 + grid.astype(int)].transpose(0,2,1,3).reshape(height*8, width*8)
+    cave = np.isin(grid, np.r_[0x48:0x52, 0x6b:0x6f]).repeat(8,0).repeat(8,1)
+    ladders = np.isin(grid, [0x6f,0x70]).repeat(8,0).repeat(8,1)
+    green = np.isin(grid, np.r_[0x18:0x1c, 0x53:0x6b, 0x77]).repeat(8,0).repeat(8,1)
+    sky_color = (bits == 1) & ~cave & ~ladders
+    blank = (grid == 0).repeat(8,0).repeat(8,1)
+    labels, _ = ndi.label(sky_color)
+    air = np.isin(labels, np.unique(labels[blank & sky_color]))
+    solid = ~air
+    # Snow and distant sky share an NES color. An exposed platform's first
+    # inked contour in each column marks its cap. Keep the snow below it solid.
+    rims = (1, 2, 0x2c, 0x2d, 0x32, 0x3c, 0x3d)
+    for y,x in np.argwhere(np.isin(grid, rims)):
+        patch = bits[y*8:y*8+8, x*8:x*8+8]
+        solid[y*8:y*8+8, x*8:x*8+8] |= np.maximum.accumulate(patch != 1, axis=0)
+    solid[blank] = False
+    solid[cave | ladders] = True
+    # At a cliff top the ridge is measured vertically, including the ice
+    # shelves above the tunnels. The collision contour stays in native pixels.
+    above = ~solid | cave
+    from_top = np.full(bits.shape, 12, dtype='f4')
+    for d in range(9,0,-1):
+        exposed = np.zeros_like(above)
+        exposed[d:] = above[:-d]
+        from_top[exposed & solid & ~cave & ~green & ~ladders] = d-1
+    signed = ndi.distance_transform_edt(solid) - ndi.distance_transform_edt(~solid)
+    relief = ndi.gaussian_filter(np.choose(bits,[-.45,.23,.12,-.16]).astype('f4'),.66)
+    sheet = Image.open('work/stone.png').convert('RGB')
+    w,h=sheet.size
+    ice=texture(sheet,(25,25,w//2-26,h//2-26))
+    snow=texture(sheet,(w//2+24,18,w-32,h//2-24))
+    schist=texture(sheet,(27,h//2+20,w//2-22,h-24))
+    shale=texture(sheet,(w//2+24,h//2+18,w-22,h-20))
+    ypix,xpix=np.mgrid[0:32,0:32]
+    depth_pad=np.pad(from_top,8,mode='edge')
+    shade_pad=np.pad(relief,8,mode='edge')
+    dist_pad=np.pad(signed,8,mode='edge')
+    result={}
+    for tile in np.unique(grid):
+        tile=int(tile)
+        if tile==0:
+            result[tile]=Image.new('RGBA',(32,32))
+            continue
+        ys,xs=np.where(grid==tile)
+        # Use the most common arrangement of neighboring cells, then assign
+        # a repeating texture phase that also works at camera and screen edges.
+        examples=[]
+        for y,x in zip(ys,xs):
+            if not (0<y<height-1 and 0<x<width-1):continue
+            a=solid[y*8:y*8+8,x*8:x*8+8]
+            cap=from_top[y*8:y*8+8,x*8:x*8+8]<6
+            examples.append((int(y),int(x),(a.tobytes(),cap.tobytes(),int(y%4),int(x%4))))
+        if not examples:
+            y,x=int(ys[0]),int(xs[0])
+        else:
+            common=Counter(k for y,x,k in examples).most_common(1)[0][0]
+            y,x=next((y,x) for y,x,k in examples if k==common)
+        def cell(field):
+            # Interpolate through the cell boundary, then crop the center.
+            a=field[y*8:y*8+24,x*8:x*8+24].astype('f4')
+            return np.asarray(Image.fromarray(a).resize((96,96),Image.Resampling.BILINEAR))[32:64,32:64]
+        phase_y=(ypix+32*(y%4))%128
+        phase_x=(xpix+32*(x%4))%128
+        def sample(material):
+            # The 64px component has the same phase in all repetitions of a
+            # metatile. A lower-contrast 128px field breaks up its interior.
+            edge=np.minimum.reduce((xpix,ypix,31-xpix,31-ypix))
+            blend=(.28+.53*np.clip(edge/5,0,1))[...,None]
+            fine=material[(2*phase_y)%128,(2*phase_x)%128]
+            return (1-blend)*fine+blend*material[phase_y,phase_x]
+        depth=cell(depth_pad)
+        shade=cell(shade_pad)
+        rgb=sample(ice)*[.79,.88,1.0]*(1+shade[...,None]*.65)
+        frost=np.clip((5.8-depth)/4.8,0,1)
+        cap=np.clip(sample(snow)*.76+[54,63,65],0,255)
+        rgb=rgb*(1-frost[...,None])+cap*frost[...,None]
+        underside=np.exp(-((depth-4.9)/.85)**2)
+        rgb*=1-.23*underside[...,None]
+        if green[y*8+4,x*8+4]:
+            rgb=sample(schist)*[.76,1.04,.79]*(1+shade[...,None]*.42)
+        if cave[y*8+4,x*8+4] or ladders[y*8+4,x*8+4]:
+            rgb=(sample(shale)*.72+sample(schist)*.28)*(.58+shade[...,None]*.30)+[4,8,12]
+        alpha=np.clip(cell(dist_pad)*1.3+.5,0,1)
+        # Stored at native 4× resolution. Never cut a hole in an inked
+        # hardware pixel just because a neighboring white highlight is sky.
+        hard=(bits[y*8:y*8+8,x*8:x*8+8]!=1).repeat(4,0).repeat(4,1)
+        alpha=np.maximum(alpha,hard)
+        img=np.dstack((np.clip(rgb,0,255).astype('u1'),(alpha*255).astype('u1')))
+        result[tile]=Image.fromarray(img)
+    return result

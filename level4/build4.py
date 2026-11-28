@@ -2,7 +2,6 @@ from actors import *
 import shutil
 OUT=Path('work/review');OUT.mkdir(exist_ok=True)
 for f in Path('work/base').iterdir():shutil.copy(f,OUT/f.name)
-for f in Path('work/maps').glob('*.png'):shutil.copy(f,OUT/f.name)
 origin=Path('work/base/hires.txt').read_text().splitlines();header=[];defs=[];rules=[];reg=[];bitmaps=[];locations={};bycond={};empty=Image.new('RGBA',(32,32))
 def rule(t,p,im,cond='',brightness=1):
  im=im.convert('RGBA');raw=im.tobytes()
@@ -46,30 +45,11 @@ cool=[(12,25,43),(24,74,89),(59,141,154),(129,207,214),(219,252,249)]
 gold=[(37,32,25),(110,83,40),(200,153,78),(245,222,158),(255,250,227)]
 hot=[(58,21,17),(135,44,25),(207,88,33),(255,170,76),(255,243,179)]
 black=[(0,0,0)]*5
-# Record the camera origin at the same NMI as the page. After a checkpoint reload
-# the game maps the same Y coordinate to the other nametable origin.
-patch=(OUT/'stage3-display.ips').read_bytes();at=5;parts=[]
-while patch[at:at+3]!=b'EOF':
- addr=int.from_bytes(patch[at:at+3],'big');size=int.from_bytes(patch[at+3:at+5],'big');op=patch[at+5:at+5+size];at+=5+size
- if addr==0x1fed0:
-  assert op[-3:]==bytes.fromhex('4c 10 e0')
-  # a0 = top map row, 0d = pixel scroll. Only bit 7 distinguishes the two origins.
-  # Preserve A and flags before tail-calling the game's original camera routine.
-  # The short branch preserves checkpoint timing in the earlier stages.
-  ext=bytes.fromhex('08 48 a5 13 c9 2c d0 11 a5 a0 0a 0a 0a 0a 38 e5 0d 18 69 10 29 80 8d 01 01 68 28')
-  assert rom[addr+len(op):addr+len(op)+len(ext)]==b'\xff'*len(ext)
-  op=op[:-3]+ext+op[-3:]
- parts.append((addr,op))
-(OUT/'stage3-display.ips').write_bytes(b'PATCH'+b''.join(a.to_bytes(3,'big')+len(o).to_bytes(2,'big')+o for a,o in parts)+b'EOF')
 sky=Image.new('RGB',(1024,960));sky.paste(Image.open('work/alpine.png').resize((1024,800),Image.Resampling.LANCZOS));sky.save(OUT/'alpine-sky.png',optimize=True)
-defs+=['<condition>alpine,memoryCheckConstant,0013,==,2C','<condition>alpineOrigin,memoryCheckConstant,0101,==,80,80']
+defs+=['<condition>alpine,memoryCheckConstant,0013,==,2C']
 for i,(color,light) in enumerate([(0x31,1),(0x21,.71),(0x11,.42),(0x01,.17)]):
  name=f'alpineLight{i}';defs.append(f'<condition>{name},ppuMemoryCheckConstant,3F01,==,{color:02X}');gate=f'alpine&{name}'
  header.append(f'[{gate}]<background>alpine-sky.png,{light},0,0,0,0,0')
- for pg in range(10):
-  for ph,top in [('upperView',0),('!upperView',480)]:
-   header.append(f'[{gate}&page{pg}&alpineOrigin&{ph}]<background>alpine-{pg}.png,{light},1,1,1,0,{top}')
-  header.append(f'[{gate}&page{pg}&!alpineOrigin]<background>alpine-{pg}.png,{light},1,1,1,0,288')
 # Read every distinct palette and cell from gameplay, keeping all palette-specific lookups exact.
 observed=json.loads(Path('work/stage4-observed.json').read_text())
 bskeys=set(map(tuple,observed['background']));skeys=set(map(tuple,observed['sprites']))
@@ -80,27 +60,23 @@ defs.append('<condition>alpineSetup,memoryCheckConstant,0010,==,0A')
 for t,p in sorted(bskeys):
  if 0x500<=t<0x578 and p==0x0f202020:
   rule(t,p,Image.new('RGBA',(32,32),(0,0,0,255)),'alpine&alpineSetup')
-# Cave opening made by the bomb is a four-by-four CHR pattern. When it appears,
-# the game has removed the ice, so cover that square with the new tunnel.
-cavity=Image.open('work/stone.png').crop((655,750,1020,1115)).resize((128,128),Image.Resampling.LANCZOS)
-cavity=ImageEnhance.Brightness(cavity).enhance(.66).convert('RGBA')
-matrix=np.array([[0x6b,0x6c,0x4c,0x4d],[0x6d,0x6e,0x4a,0x4b],[0x48,0x49,0x48,0x49],[0x4e,0x4f,0x4e,0x4f]])
-for y,x in np.ndindex(matrix.shape):
- t=0xb00+matrix[y,x];p=0x0f180609
- anchors=[(0,0),(2,0)];checks=[nearby((xx-x)*8,(yy-y)*8,0xb00+matrix[yy,xx],p) for xx,yy in anchors if (xx,yy)!=(x,y)]
- rule(t,p,crop(cavity,x*32,y*32),'alpine&'+'&'.join(checks))
-# Fixed ladders and equipment use the familiar amber rails.
+# Draw physical terrain from the same nametable cells that the game scrolls
+# and changes when a bomb opens a tunnel. Only empty sky is transparent.
+from terrain import floor_tiles
+painted=floor_tiles()
 rails=[get(0x9be+i,0x0f122202) for i in range(2)]
+for i,rail in enumerate(rails):
+ recess=painted[0x6f+i].copy()
+ recess.alpha_composite(rail)
+ painted[0x6f+i]=recess
+fade={0x0f211101:.71,0x0f11010f:.42,0x0f010f0f:.17,0x0f080f0f:.17}
 for t,p in sorted(bskeys):
- if not (0xb00<=t<=0xb77):continue
- if t in (0xb6f,0xb70):im=rails[t-0xb6f]
- else:im=empty
- if p in (0x30303030,0x16161616):
-  # Keep a local feedback pulse for the bomb instead of flashing the entire playfield.
-  rule(t,p,im,'alpine');continue
- if len(set(p.to_bytes(4,'big')))==1 and p!=0:
-  rule(t,p,Image.new('RGBA',(32,32),(0,0,0,255)),'alpine');continue
- rule(t,p,im,'alpine')
+ if t-0xb00 not in painted:continue
+ im=painted[t-0xb00]
+ if len(set(p.to_bytes(4,'big')))==1 and p not in (0x30303030,0x16161616):
+  rule(t,p,Image.new('RGBA',(32,32),(0,0,0,255)),'alpine')
+ else:
+  rule(t,p,im,'',fade.get(p,1))
 # A saved movie can switch to a bright all-white frame while detonating a bomb.
 # Match its palette only during gameplay and display the same map.
 defs+=['<condition>alpineFlash,ppuMemoryCheckConstant,3F01,==,30','<condition>alpineRed,ppuMemoryCheckConstant,3F01,==,16','<condition>alpinePlay,memoryCheckConstant,0010,==,0B']

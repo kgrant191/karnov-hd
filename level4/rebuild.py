@@ -48,10 +48,14 @@ def main():
         (romdir / 'Karnov (USA).nes').symlink_to(rom)
         for file in [*SOURCE.glob('*.json'), *(SOURCE / 'art').glob('*.png')]:
             (work / file.name).symlink_to(file)
-        for script in ['terrain.py','build4.py']:
-            subprocess.run([sys.executable,str(SOURCE / script)],cwd=temp,check=True)
+        subprocess.run([sys.executable,str(SOURCE / 'build4.py')],cwd=temp,check=True)
         shutil.copy2(SOURCE / 'pack-readme.txt',work / 'review' / 'README.txt')
         shutil.copytree(work / 'review',args.output.resolve(),dirs_exist_ok=True)
+        # These generated overlay files belonged to v0.4.0. Direct NES tiles
+        # replace their function in v0.4.1, including after an in-place rebuild.
+        for page in range(10):
+            (args.output / f'alpine-{page}.png').unlink(missing_ok=True)
+
 
 if __name__ == '__main__':
     main()
