@@ -55,7 +55,8 @@ while patch[at:at+3]!=b'EOF':
   assert op[-3:]==bytes.fromhex('4c 10 e0')
   # a0 = top map row, 0d = pixel scroll. Only bit 7 distinguishes the two origins.
   # Preserve A and flags before tail-calling the game's original camera routine.
-  ext=bytes.fromhex('08 48 a5 a0 0a 0a 0a 0a 38 e5 0d 18 69 10 29 80 8d 01 01 68 28')
+  # The short branch preserves checkpoint timing in the earlier stages.
+  ext=bytes.fromhex('08 48 a5 13 c9 2c d0 11 a5 a0 0a 0a 0a 0a 38 e5 0d 18 69 10 29 80 8d 01 01 68 28')
   assert rom[addr+len(op):addr+len(op)+len(ext)]==b'\xff'*len(ext)
   op=op[:-3]+ext+op[-3:]
  parts.append((addr,op))
