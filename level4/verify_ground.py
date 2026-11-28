@@ -25,10 +25,9 @@ def verify(rom, pack):
             image, tile, palette, x, y, *_ = line[6:].split(',')
             rules.setdefault((int(tile, 16), int(palette, 16)), (int(image), int(x), int(y)))
     observed = json.loads((SOURCE / 'stage4-observed.json').read_text())['background']
+    ground_tiles = {tile for tile, _ in observed if 0xB00 <= tile <= 0xB77}
     checked = 0
-    for tile, palette in observed:
-        if not 0xB00 <= tile <= 0xB77 or palette not in VISIBLE_PALETTES:
-            continue
+    for tile, palette in ((tile,pal) for tile in ground_tiles for pal in VISIBLE_PALETTES):
         page, x, y = rules[(tile, palette)]
         alpha = np.asarray(atlas[page].crop((x, y, x + 32, y + 32)))
         if tile == 0xB00:
@@ -38,7 +37,7 @@ def verify(rom, pack):
             assert np.all(alpha[solid] == 255), f'Missing terrain at {tile:04X} / {palette:08X}'
         checked += 1
     assert checked > 0
-    print(f'{checked} observed Level 4 tile and palette combinations passed.')
+    print(f'{checked} Level 4 tile and palette combinations passed.')
 
 
 if __name__ == '__main__':

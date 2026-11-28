@@ -70,8 +70,10 @@ for i,rail in enumerate(rails):
  recess.alpha_composite(rail)
  painted[0x6f+i]=recess
 fade={0x0f211101:.71,0x0f11010f:.42,0x0f010f0f:.17,0x0f080f0f:.17}
-for t,p in sorted(bskeys):
- if t-0xb00 not in painted:continue
+# Scroll splits can briefly combine a terrain cell with a neighboring palette,
+# even within a scanline. Register every terrain cell in each stage palette.
+ground_palettes={p for t,p in bskeys if 0xb00<=t<=0xb77}
+for t,p in sorted((0xb00+tile,pal) for tile in painted for pal in ground_palettes):
  im=painted[t-0xb00]
  if len(set(p.to_bytes(4,'big')))==1 and p not in (0x30303030,0x16161616):
   rule(t,p,Image.new('RGBA',(32,32),(0,0,0,255)),'alpine')
