@@ -1,8 +1,21 @@
-# Karnov HD v0.1.3
+# Karnov HD v0.4.0
+
+This review build covers the opening and Levels 1–4. The installable HD pack is in `pack/`. Level 4 artwork and captured layouts are in `level4/`. The reference movies are in `replays/`.
+
+To rebuild the current pack, install the Python dependencies and run the following from the repository root.
+
+```sh
+python3 -m pip install -r requirements.txt
+python3 level4/rebuild.py "/path/to/Karnov (USA).nes"
+```
+
+A shallow checkout can use `--base-zip /path/to/Karnov_HD_v0.3.2.zip`. To install, zip the contents of `pack/` at the archive root or use the supplied review ZIP.
+
+## Level 1 authoring history
 
 The opening and Level 1 of Karnov (USA) are complete. This branch includes the editable artwork, the installable pack in `pack/`, and the reference recording in `replays/level-1.mmo`.
 
-## Rebuild
+### Rebuild the original Level 1 pack
 
 Use Python 3 with the packages listed in requirements.txt. Supply the same USA ROM used for the opening and Stage 1 movie.
 

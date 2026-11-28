@@ -1,0 +1,9 @@
+Karnov HD v0.4.0
+Levels 1–4 review build for MesenCE 2.2.1
+
+Open Karnov (USA).nes and enable NES HD packs. Choose Tools > HD Packs (NES) > Install HD Pack and select Karnov_HD_v0.4.0.zip. Reopen the game so MesenCE loads the included display patch.
+
+Level 4 adds the alpine backdrop, ice and rock formations, tunnels, wing-equipped Karnov, and the Gorgon. The Level 1 canal and portable ladder have received a second pass.
+
+Supported ROM whole-file SHA-1
+CE5DA31FF7E5783D4E64B8CA015602778C22C49B
