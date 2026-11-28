@@ -73,6 +73,13 @@ for i,(color,light) in enumerate([(0x31,1),(0x21,.71),(0x11,.42),(0x01,.17)]):
 # Read every distinct palette and cell from gameplay, keeping all palette-specific lookups exact.
 observed=json.loads(Path('work/stage4-observed.json').read_text())
 bskeys=set(map(tuple,observed['background']));skeys=set(map(tuple,observed['sprites']))
+# During checkpoint setup the PPU can briefly render the next cave row with
+# sprite-bank indices and a white debug-looking palette. The screen is in its
+# black loading interval until the normal background bank is ready.
+defs.append('<condition>alpineSetup,memoryCheckConstant,0010,==,0A')
+for t,p in sorted(bskeys):
+ if 0x500<=t<0x578 and p==0x0f202020:
+  rule(t,p,Image.new('RGBA',(32,32),(0,0,0,255)),'alpine&alpineSetup')
 # Cave opening made by the bomb is a four-by-four CHR pattern. When it appears,
 # the game has removed the ice, so cover that square with the new tunnel.
 cavity=Image.open('work/stone.png').crop((655,750,1020,1115)).resize((128,128),Image.Resampling.LANCZOS)
