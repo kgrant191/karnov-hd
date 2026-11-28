@@ -143,7 +143,7 @@ max_height=max(frame.height for frame in fighter_frames)
 fighters={}
 for index,(pose,frame) in enumerate(zip(fighter_poses,fighter_frames)):
  canvas=Image.new('RGBA',(96,128))
- size=(round(96*frame.width/max_width),round(106*frame.height/max_height))
+ size=(round(84*frame.width/max_width),round(125*frame.height/max_height))
  canvas.paste(frame.resize(size,Image.Resampling.LANCZOS),((96-size[0])//2,128-size[1]))
  tiles_by_position={(x,y):t for x,y,t,_,_,_ in pose}
  for (x,y),t in tiles_by_position.items():
