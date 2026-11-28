@@ -1,4 +1,4 @@
-# Karnov HD v0.4.1
+# Karnov HD v0.4.2
 
 This review build covers the opening and Levels 1–4. The installable HD pack is in `pack/`. Level 4 artwork and captured layouts are in `level4/`. The reference movies are in `replays/`.
 

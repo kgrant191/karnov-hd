@@ -126,9 +126,36 @@ for t,file,index,rows,cols in [(0xd6,'work/flight.png',0,1,2),(0xe2,'work/flight
  choices=[p for p in ss if min(z[2] for z in p)==t]
  ps=next((p for p in choices if p[0][3]==0),choices[0])
  hero.update(fit(ps,cell(file,index,rows,cols)))
-ss=observed['enemy'];ps=next(p for p in ss if p[0][3]==0)
-hero.update(fit(ps,cell('work/project/art/action-master.png',0,2,4)))
+# The strongman has two distinct sets of ten hardware cells. Use his own
+# facing-right artwork for each. The PPU mirrors these same cells to face left.
+fighter_poses=json.loads(Path('work/strongman-poses.json').read_text())
+fighter_sheet=Image.open('work/strongman.png').convert('RGBA')
+fw,fh=fighter_sheet.size
+fighters={}
+for index,pose in enumerate(fighter_poses):
+ frame=fighter_sheet.crop((index*fw//2,0,(index+1)*fw//2,fh))
+ assert frame.getbbox(), 'Missing strongman pose'
+ fighters.update(fit(pose,frame.crop(frame.getbbox())))
+for t,im in fighters.items():
+ rule(t,0xff28060f,im)
+
+# Both equipment banks use the same worn mask. Its PPU palette changes with
+# Karnov's body; use the matching metal finish for every equivalent black entry.
+bronze=[(28,15,12),(98,45,19),(177,95,36),(234,167,78),(255,234,171)]
+mask_keys=set()
+player_palettes=sorted(p for (t,p) in k if t==0x42 and p>>8 in (0xff2816,0xff101c))
+for i in range(4):
+ blue_mask=get(0x32a+i,0xff101c0f)
+ warm_mask=tint(blue_mask,bronze)
+ for t in (0x32a+i,0x66a+i):
+  for p in player_palettes:
+   rule(t,p,warm_mask if p>>8==0xff2816 else blue_mask)
+   mask_keys.add((t,p))
+  for p,im,light in ((0xff000c0f,blue_mask,.4),(0xff18060f,warm_mask,.58),(0xff080f0f,warm_mask,.28),(0xff0f0f0f,warm_mask,0)):
+   rule(t,p,im,brightness=light)
+   mask_keys.add((t,p))
 for t,p in sorted(skeys):
+ if (t,p) in mask_keys or (t in fighters and p==0xff28060f):continue
  if t in boss_tiles:
   im=boss_tiles[t]
   if p==0xff303009:im=tint(im,gold)
