@@ -118,3 +118,35 @@ def floor_tiles():
         img=np.dstack((np.clip(rgb,0,255).astype('u1'),(alpha*255).astype('u1')))
         result[tile]=Image.fromarray(img)
     return result
+
+
+def paint_volcanoes(terrain, artwork):
+    """Place the resting cone in the map and return its NES warning sprites."""
+    artwork = artwork.convert('RGBA')
+    bounds = artwork.getchannel('A').point(lambda a: 255 if a >= 32 else 0).getbbox()
+    cone = Image.new('RGBA', (128, 64))
+    cone.paste(artwork.crop(bounds).resize((126, 60), Image.Resampling.LANCZOS), (1, 4))
+
+    # Heat the existing fissures and crater rim without moving the rock face.
+    rgba = np.asarray(cone)
+    rgb = rgba[:, :, :3].astype('f4')
+    red, green, blue = rgb.transpose(2, 0, 1)
+    cracks = np.clip((red - np.maximum(green, blue) - 2) / 32, 0, 1)
+    glow = np.clip(.19 + .9 * ndi.gaussian_filter(cracks, 2.4), 0, .9)
+    lit = rgb * (1 - .22 * glow[..., None]) + glow[..., None] * [200, 56, 6]
+    lit += cracks[..., None] * [130, 100, 23]
+    hot = Image.fromarray(np.dstack((np.uint8(np.clip(lit, 0, 255)), rgba[:, :, 3])))
+
+    warnings = {}
+    for ceiling, bg_start, sprite_start in [(False, 0x5b, 0x5de), (True, 0x63, 0x5e6)]:
+        resting = cone.transpose(Image.Transpose.FLIP_TOP_BOTTOM) if ceiling else cone
+        heated = hot.transpose(Image.Transpose.FLIP_TOP_BOTTOM) if ceiling else hot
+        # The NES OAM Y coordinate starts one scanline below the map cell.
+        warning = heated.crop((0, 4, 128, 68))
+        for row in range(2):
+            for col in range(4):
+                box = (col * 32, row * 32, (col + 1) * 32, (row + 1) * 32)
+                bg_id = bg_start + (col // 2) * 4 + row * 2 + col % 2
+                terrain[bg_id].alpha_composite(resting.crop(box))
+                warnings[sprite_start + col * 2 + row] = warning.crop(box)
+    return warnings

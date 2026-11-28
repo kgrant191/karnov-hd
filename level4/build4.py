@@ -62,8 +62,12 @@ for t,p in sorted(bskeys):
   rule(t,p,Image.new('RGBA',(32,32),(0,0,0,255)),'alpine&alpineSetup')
 # Draw physical terrain from the same nametable cells that the game scrolls
 # and changes when a bomb opens a tunnel. Only empty sky is transparent.
-from terrain import floor_tiles
+from terrain import floor_tiles, paint_volcanoes
 painted=floor_tiles()
+with Image.open('work/volcano.png') as artwork:
+ volcano_warnings=paint_volcanoes(painted,artwork)
+for t,im in volcano_warnings.items():
+ rule(t,0xff0f2616,im,'alpine')
 rails=[get(0x9be+i,0x0f122202) for i in range(2)]
 for i,rail in enumerate(rails):
  recess=painted[0x6f+i].copy()
@@ -176,6 +180,7 @@ for i in range(4):
    mask_keys.add((t,p))
 for t,p in sorted(skeys):
  if (t,p) in mask_keys or (t in fighters and p in fighter_palettes):continue
+ if t in volcano_warnings and p==0xff0f2616:continue
  if t in boss_tiles:
   im=boss_tiles[t]
   if p==0xff303009:im=tint(im,gold)
@@ -212,6 +217,7 @@ for p in spell:
  else:im=cell('work/project/art/impact-master.png',2,2,4)
  for t,a in fit(p,im).items():effects.setdefault(t,a)
 for t,p in sorted(skeys):
+ if t in volcano_warnings and p==0xff0f2616:continue
  if t in effects and (t,p) not in k:rule(t,p,effects[t],'alpine')
 # The original middle climbing frame has both hands at shoulder height.
 # Reuse the approved rear-facing art with both elbows down for this handover.
